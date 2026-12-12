@@ -39,21 +39,26 @@ public partial class MainWindow : Window
     public void LocalizeAndRefresh()
     {
         var t = app.Text; SpaceLabel.Text = t.T("我的空间", "MY SPACE");
-        ClotheslineButton.Content = t.T("☰　晾衣绳", "☰　Clothesline");
-        TodoButton.Content = $"☷　{t.T("待办清单", "To-do list")}　 {app.Repository.Pending.Count()}";
-        CompletedButton.Content = t.T("✓　已完成", "✓　Completed");
-        SpikeButton.Content = $"📌　{t.T("完成钉", "Done Spike")}　 {EligibleSpikeTasks().Count()}";
-        ThemeButton.Content = app.Settings.LightAppearance ? t.T("☾　黑夜", "☾　Dark") : t.T("☀　白天", "☀　Light");
-        LanguageButton.Content = app.Text.Chinese ? "文　EN" : "文　中文";
-        SettingsButton.Content = t.T("⚙　设置", "⚙　Settings"); ChromeButton.Content = t.T("↪　连接 Chrome", "↪　Connect Chrome");
+        ClotheslineNavLabel.Text = t.T("晾衣绳", "Clothesline");
+        TodoNavLabel.Text = t.T("待办清单", "To-do list");
+        CompletedNavLabel.Text = t.T("已完成", "Completed");
+        SpikeNavLabel.Text = t.T("完成钉", "Done Spike");
+        ThemeNavLabel.Text = app.Settings.LightAppearance ? t.T("黑夜", "Dark") : t.T("白天", "Light");
+        LanguageNavLabel.Text = app.Text.Chinese ? "EN" : "中文";
+        SettingsNavLabel.Text = t.T("设置", "Settings"); ChromeNavLabel.Text = t.T("连接 Chrome", "Connect Chrome");
         AddButton.Content = t.T("＋ 晾一件事", "＋ Hang something"); SearchBox.ToolTip = t.T("找一件事…", "Find something…"); DropLabel.Text = t.T("📌  拖一件事到这里", "📌  DRAG SOMETHING HERE");
+        EmptyTitle.Text = t.T("绳子空着，心里也轻一点。", "AN EMPTY LINE, A LIGHTER MIND.");
+        EmptyCopy.Text = t.T("拖入网页或文件，也可以截取 App 窗口。", "Drag in a page or file, or capture an app window.");
+        FirstThingButton.Content = t.T("＋  晾第一件事", "＋  Hang the first thing");
+        LighterDesktopCopy.Text = t.T("让桌面轻一点，让脑袋空一点。", "A lighter desktop, a clearer mind.");
         DateLabel.Text = DateTime.Now.ToString(app.Text.Chinese ? "M月d日 dddd" : "dddd, MMMM d", CultureInfo.CurrentCulture);
+        UpdateNavigationSelection();
         RefreshAll();
     }
     public void RefreshAll()
     {
-        TodoButton.Content = $"☷　{app.Text.T("待办清单", "To-do list")}　 {app.Repository.Pending.Count()}";
-        SpikeButton.Content = $"📌　{app.Text.T("完成钉", "Done Spike")}　 {EligibleSpikeTasks().Count()}";
+        TodoNavCount.Text = app.Repository.Pending.Count().ToString();
+        SpikeNavCount.Text = EligibleSpikeTasks().Count().ToString();
         switch (page) { case Page.Clothesline: RefreshClothesline(); break; case Page.Todo: RefreshTodo(); break; case Page.Completed: RefreshCompleted(); break; case Page.Spike: RefreshSpike(); break; }
     }
     private IEnumerable<HangingTask> Filter(IEnumerable<HangingTask> tasks)
@@ -62,16 +67,33 @@ public partial class MainWindow : Window
     }
     private void Switch(Page next)
     {
-        page = next; ClotheslinePage.Visibility = next == Page.Clothesline ? Visibility.Visible : Visibility.Collapsed; TodoPage.Visibility = next == Page.Todo ? Visibility.Visible : Visibility.Collapsed; CompletedPage.Visibility = next == Page.Completed ? Visibility.Visible : Visibility.Collapsed; SpikePage.Visibility = next == Page.Spike ? Visibility.Visible : Visibility.Collapsed; PageActions.Children.Clear(); RefreshAll();
+        page = next; ClotheslinePage.Visibility = next == Page.Clothesline ? Visibility.Visible : Visibility.Collapsed; TodoPage.Visibility = next == Page.Todo ? Visibility.Visible : Visibility.Collapsed; CompletedPage.Visibility = next == Page.Completed ? Visibility.Visible : Visibility.Collapsed; SpikePage.Visibility = next == Page.Spike ? Visibility.Visible : Visibility.Collapsed; UpdateNavigationSelection(); RefreshAll();
+    }
+    private void UpdateNavigationSelection()
+    {
+        foreach (var (button, destination) in new[] { (ClotheslineButton, Page.Clothesline), (TodoButton, Page.Todo), (CompletedButton, Page.Completed), (SpikeButton, Page.Spike) })
+        {
+            var selected = page == destination;
+            button.Background = selected ? (Brush)app.Resources["RaisedBrush"] : Brushes.Transparent;
+            button.BorderBrush = selected ? (Brush)app.Resources["InkBrush"] : Brushes.Transparent;
+            button.FontWeight = selected ? FontWeights.Bold : FontWeights.Normal;
+            button.Foreground = selected ? (Brush)app.Resources["InkBrush"] : (Brush)app.Resources["MutedBrush"];
+        }
     }
     private void RefreshClothesline()
     {
         PageTitle.Text = app.Text.T("给重要的事，留一个位置。", "GIVE WHAT MATTERS A PLACE."); PageSubtitle.Text = app.Text.T("网页、视频、文件、App 窗口和生活里的小事。", "Pages, videos, files, app windows, and everyday tasks.");
-        var tasks = Filter(app.Repository.Pending).ToArray(); HangingNowLabel.Text = app.Text.T($"●  现在挂着　{tasks.Length} 件", $"●  HANGING NOW　{tasks.Length} ITEMS");
-        PageActions.Children.Clear(); var complete = new Button { Content = app.Text.T("全部完成", "Complete all"), Margin = new Thickness(0, 0, 8, 0) }; complete.Click += (_, _) => { app.Repository.CompleteAll(tasks.Select(x => x.id)); app.RefreshAll(); }; PageActions.Children.Add(complete);
-        var delete = new Button { Content = app.Text.T("全部删除", "Delete all") }; delete.Click += (_, _) => { if (MessageBox.Show(app.Text.T("删除当前所有纸片？", "Delete all current slips?"), "Hang Later", MessageBoxButton.YesNo) == MessageBoxResult.Yes) { app.Repository.DeleteAll(tasks.Select(x => x.id)); app.RefreshAll(); } }; PageActions.Children.Add(delete);
+        var tasks = Filter(app.Repository.Pending).ToArray(); HangingNowLabel.Text = app.Text.T($"●  正在晾着　{tasks.Length} 件", $"●  HANGING NOW　{tasks.Length} ITEMS");
+        ClotheslineActions.Children.Clear();
+        var quietStyle = (Style)FindResource("QuietActionButton");
+        var complete = new Button { Content = app.Text.T("✓  全部完成", "✓  Complete all"), Margin = new Thickness(0, 0, 8, 0), Style = quietStyle, IsEnabled = tasks.Length > 0 }; complete.Click += (_, _) => { app.Repository.CompleteAll(tasks.Select(x => x.id)); app.RefreshAll(); }; ClotheslineActions.Children.Add(complete);
+        var delete = new Button { Content = app.Text.T("⌫  全部删除", "⌫  Delete all"), Style = quietStyle, IsEnabled = tasks.Length > 0 }; delete.Click += (_, _) => { if (MessageBox.Show(app.Text.T("删除当前所有纸片？", "Delete all current slips?"), "Hang Later", MessageBoxButton.YesNo) == MessageBoxResult.Yes) { app.Repository.DeleteAll(tasks.Select(x => x.id)); app.RefreshAll(); } }; ClotheslineActions.Children.Add(delete);
         foreach (var child in ClotheslineCanvas.Children.OfType<Border>().Where(x => x != DropTarget).ToArray()) ClotheslineCanvas.Children.Remove(child);
         var canvasWidth = Math.Max(900, ClotheslineCanvas.ActualWidth); var yBase = 100d;
+        Canvas.SetLeft(DropTarget, Math.Max(20, (ClotheslineCanvas.ActualWidth - DropTarget.Width) / 2));
+        ClotheslineEmptyState.Visibility = tasks.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PendingSummary.Text = app.Text.T($"◌  {app.Repository.Pending.Count()} 件待办", $"◌  {app.Repository.Pending.Count()} pending");
+        CompletedSummary.Text = app.Text.T($"✓  {app.Repository.Completed.Count()} 件已完成", $"✓  {app.Repository.Completed.Count()} completed");
         foreach (var task in tasks.OrderBy(x => x.lineLayer ?? 0))
         {
             var card = TaskCardFactory.CreateClotheslineCard(app, task, true, ratio => app.Repository.Place(task.id, ratio));
@@ -160,6 +182,7 @@ public partial class MainWindow : Window
     private void Spike_Click(object s, RoutedEventArgs e) => Switch(Page.Spike);
     private void Settings_Click(object s, RoutedEventArgs e) => app.ShowSettings();
     private void Add_Click(object s, RoutedEventArgs e) => app.ShowAddSource();
+    private void DesktopLine_Click(object s, RoutedEventArgs e) => app.ToggleDesktopLine();
     private void Theme_Click(object s, RoutedEventArgs e) { var v = app.Settings.Clone(); v.LightAppearance = !v.LightAppearance; app.ApplySettings(v); }
     private void Language_Click(object s, RoutedEventArgs e) { var v = app.Settings.Clone(); v.Language = v.Language == "zh" ? "en" : "zh"; app.ApplySettings(v); }
     private void Chrome_Click(object s, RoutedEventArgs e)

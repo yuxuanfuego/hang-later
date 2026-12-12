@@ -3,23 +3,29 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
   <Application.Resources>
-    <FontFamily x:Key="DisplayFont">Bahnschrift SemiCondensed, Segoe UI</FontFamily>
-    <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas</FontFamily>
+    <FontFamily x:Key="DisplayFont">Arial, Arial Narrow, Segoe UI</FontFamily>
+    <FontFamily x:Key="MonoFont">Courier New, Cascadia Mono, Consolas</FontFamily>
     <SolidColorBrush x:Key="InkBrush" Color="#F1F0EA" />
     <SolidColorBrush x:Key="MutedBrush" Color="#A9A8A2" />
     <SolidColorBrush x:Key="PaperBrush" Color="#1F1F1F" />
+    <SolidColorBrush x:Key="SidebarBrush" Color="#171717" />
     <SolidColorBrush x:Key="PanelBrush" Color="#262626" />
     <SolidColorBrush x:Key="RaisedBrush" Color="#2D2D2D" />
+    <SolidColorBrush x:Key="StageBrush" Color="#1B1B1B" />
+    <SolidColorBrush x:Key="RopeBrush" Color="#A7A7A2" />
+    <SolidColorBrush x:Key="DropTargetBrush" Color="#322E27" />
     <SolidColorBrush x:Key="BorderBrush" Color="#44433F" />
     <SolidColorBrush x:Key="SlipBrush" Color="#E9E3D3" />
     <SolidColorBrush x:Key="SlipInkBrush" Color="#171715" />
     <Style TargetType="TextBlock">
       <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
       <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+      <Setter Property="FontSize" Value="14" />
     </Style>
     <Style TargetType="Button">
       <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
       <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="14" />
       <Setter Property="Padding" Value="14,9" />
       <Setter Property="Background" Value="{StaticResource RaisedBrush}" />
       <Setter Property="Foreground" Value="{StaticResource InkBrush}" />

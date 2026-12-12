@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import HangLaterCore
 import UniformTypeIdentifiers
 
@@ -63,6 +64,67 @@ check("Desktop clothesline height stays inside the visible screen") { _ in
     try expect(DesktopLineLayout.clampedPosition(-2) == 0
                && DesktopLineLayout.clampedPosition(3) == 1,
                "Saved positions must be clamped to the screen")
+}
+
+check("Notch hover area is derived from the screen's unobscured top regions") { _ in
+    let screen = CGRect(x: 1440, y: 0, width: 1728, height: 1117)
+    let left = CGRect(x: 1440, y: 1080, width: 744, height: 37)
+    let right = CGRect(x: 2424, y: 1080, width: 744, height: 37)
+    let area = NotchHotZone.activationRect(screenFrame: screen,
+                                           safeAreaTop: 37,
+                                           auxiliaryTopLeftArea: left,
+                                           auxiliaryTopRightArea: right)
+    try expect(area == CGRect(x: 2160, y: 1080, width: 288, height: 37),
+               "The trigger must cover the notch plus a small visible margin on both sides")
+    try expect(area?.contains(CGPoint(x: 2304, y: 1100)) == true,
+               "The camera housing should act as the center of the hover target")
+    try expect(area?.contains(CGPoint(x: 1900, y: 1100)) == false,
+               "Ordinary menu-bar space must not reveal the clothesline")
+    try expect(NotchHotZone.activationRect(screenFrame: screen,
+                                           safeAreaTop: 0,
+                                           auxiliaryTopLeftArea: left,
+                                           auxiliaryTopRightArea: right) == nil,
+               "A display without a top safe-area inset must never gain a hidden hover target")
+}
+
+check("Notch hover waits briefly but an active drag reveals immediately") { _ in
+    try expect(!NotchHotZone.shouldReveal(hoverDuration: 0.39, isDragging: false),
+               "Passing across the notch must not reveal the clothesline")
+    try expect(NotchHotZone.shouldReveal(hoverDuration: 0.4, isDragging: false),
+               "Resting at the notch for 0.4 seconds should reveal the clothesline")
+    try expect(NotchHotZone.shouldReveal(hoverDuration: 0, isDragging: true),
+               "Dragging into the notch target should reveal without a delay")
+}
+
+check("Clothesline shortcut is editable, readable and requires a safe modifier") { _ in
+    let defaultShortcut = GlobalShortcut.showClotheslineDefault
+    try expect(defaultShortcut.displayText == "⌃⌥L" && defaultShortcut.isValid,
+               "The existing Control-Option-L shortcut must remain the default")
+
+    let edited = GlobalShortcut(keyCode: 1, modifiers: [.command, .shift], key: "S")
+    try expect(edited.displayText == "⇧⌘S" && edited.isValid,
+               "An edited shortcut should use the standard macOS modifier order")
+
+    try expect(!GlobalShortcut(keyCode: 0, modifiers: [], key: "A").isValid,
+               "A bare letter must never become a global shortcut")
+    try expect(!GlobalShortcut(keyCode: 0, modifiers: [.shift], key: "A").isValid,
+               "Shift alone must not capture normal typing")
+}
+
+check("Edited clothesline shortcut survives relaunch and corrupt data falls back safely") { _ in
+    let suiteName = "HangLaterChecks.Shortcut.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    try expect(GlobalShortcutStorage.load(from: defaults) == .showClotheslineDefault,
+               "A fresh install should keep Control-Option-L")
+    let edited = GlobalShortcut(keyCode: 15, modifiers: [.control, .command], key: "R")
+    GlobalShortcutStorage.save(edited, to: defaults)
+    try expect(GlobalShortcutStorage.load(from: defaults) == edited,
+               "The user's edited shortcut must survive a relaunch")
+    defaults.set(Data("not-json".utf8), forKey: GlobalShortcutStorage.defaultsKey)
+    try expect(GlobalShortcutStorage.load(from: defaults) == .showClotheslineDefault,
+               "Invalid saved data must not leave the clothesline unreachable")
 }
 
 check("Web and plain tasks survive restart with notes, dates, previews and capture IDs") { directory in

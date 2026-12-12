@@ -174,7 +174,10 @@ struct MainView: View {
                 .background(Palette.raisedSurface.opacity(0.72), in: Rectangle())
                 .overlay(Rectangle().stroke(Palette.border.opacity(0.8), lineWidth: 0.6))
             Button { store.showDesktopLine?() } label: { Image(systemName: "menubar.arrow.up.rectangle") }
-                .buttonStyle(.plain).foregroundStyle(Palette.muted).help(store.text("显示桌面晾衣绳 · ⌃⌥L", "Show desktop clothesline · ⌃⌥L")).padding(.leading, 10)
+                .buttonStyle(.plain).foregroundStyle(Palette.muted)
+                .help(store.text("显示桌面晾衣绳 · \(store.showClotheslineShortcut.displayText)",
+                                 "Show desktop clothesline · \(store.showClotheslineShortcut.displayText)"))
+                .padding(.leading, 10)
         }.padding(.horizontal, 38).padding(.top, 39).padding(.bottom, 18)
             .overlay(alignment: .bottom) { Rectangle().fill(Palette.border.opacity(0.6)).frame(height: 1) }
     }

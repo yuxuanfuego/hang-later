@@ -34,10 +34,16 @@ try
     Check(!EdgeActivationPolicy.Contains(10, 0, 0, 0, 900, EdgeActivationZone.CenterThird), "center-third edge zone rejects the left side");
     Check(!EdgeActivationPolicy.Contains(450, 3, 0, 0, 900, EdgeActivationZone.FullWidth), "edge zone is exactly three pixels high");
 
+    var primaryLine = DesktopLinePlacement.PhysicalBounds(0, 40, 1920, 1040, 1, 0);
+    Check(primaryLine == new DesktopLineBounds(0, 40, 1920, 330), "desktop line uses the selected monitor's physical working area");
+    var secondaryLine = DesktopLinePlacement.PhysicalBounds(-2560, -200, 2560, 1400, 1.5, 1);
+    Check(secondaryLine.X == -2560 && secondaryLine.Y >= -200 && secondaryLine.Y + secondaryLine.Height == 1200,
+        "desktop line stays visible on scaled monitors with negative coordinates");
+
     var settings = new SettingsRepository(root);
     settings.Save(new AppSettings { EdgeHoverMilliseconds = 12, EdgeHeightPixels = 90, GlobalHotKey = "Ctrl+Alt+L" });
     Check(settings.Value.EdgeHoverMilliseconds == 500 && settings.Value.EdgeHeightPixels == 3, "settings cannot weaken accidental-trigger protection");
-    Console.WriteLine("Hang Later Windows: 14 checks passed.");
+    Console.WriteLine("Hang Later Windows: 16 checks passed.");
 }
 finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
 

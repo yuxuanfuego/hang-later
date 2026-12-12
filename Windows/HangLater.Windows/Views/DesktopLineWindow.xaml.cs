@@ -1,7 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using HangLater.Windows.Controls;
+using HangLater.Windows.Models;
 using HangLater.Windows.Services;
 using FormsScreen = System.Windows.Forms.Screen;
 
@@ -11,6 +13,7 @@ public partial class DesktopLineWindow : Window
 {
     private readonly App app;
     private readonly DispatcherTimer leaveTimer = new() { Interval = TimeSpan.FromMilliseconds(420) };
+    private (int X, int Y, int Width, int Height)? nativeBounds;
     public DesktopLineWindow(App app)
     {
         this.app = app; InitializeComponent();
@@ -18,6 +21,7 @@ public partial class DesktopLineWindow : Window
         MouseLeave += (_, _) => { if (!app.Settings.KeepClotheslineVisible) leaveTimer.Start(); };
         leaveTimer.Tick += (_, _) => { leaveTimer.Stop(); if (!IsMouseOver && !app.Settings.KeepClotheslineVisible) Hide(); };
         Closing += (_, e) => { if (!app.IsExiting) { e.Cancel = true; Hide(); } };
+        SourceInitialized += (_, _) => ApplyNativeBounds();
         SizeChanged += (_, _) => { Canvas.SetLeft(DropZone, Math.Max(12, (ActualWidth - DropZone.Width) / 2)); RefreshTasks(); };
         LocalizeAndRefresh();
     }
@@ -25,8 +29,19 @@ public partial class DesktopLineWindow : Window
     {
         var scale = NativeMethods.ScaleAt(screen.Bounds.Left + 1, screen.Bounds.Top + 1);
         var scaleX = scale.X; var scaleY = scale.Y;
-        var area = screen.WorkingArea; Width = area.Width / scaleX; Height = Math.Min(330, area.Height / scaleY * .38);
-        Left = area.Left / scaleX; var available = area.Height / scaleY - Height; Top = area.Top / scaleY + available * Math.Clamp(verticalPosition, 0, 1);
+        var area = screen.WorkingArea;
+        var bounds = DesktopLinePlacement.PhysicalBounds(area.Left, area.Top, area.Width, area.Height, scaleY, verticalPosition);
+        nativeBounds = (bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        Width = bounds.Width / scaleX; Height = bounds.Height / scaleY;
+        Left = bounds.X / scaleX; Top = bounds.Y / scaleY;
+        ApplyNativeBounds();
+    }
+    public void ApplyNativeBounds()
+    {
+        if (nativeBounds is not { } bounds) return;
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+        NativeMethods.SetWindowPos(handle, NativeMethods.HWND_TOPMOST, bounds.X, bounds.Y, bounds.Width, bounds.Height, NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
     }
     public void LocalizeAndRefresh() { DropText.Text = app.Text.T("📌  拖一件事到这里", "📌  DRAG SOMETHING HERE"); RefreshTasks(); }
     public void RefreshTasks()

@@ -1,4 +1,5 @@
 import HangLaterCore
+import AppKit
 import SwiftUI
 
 private enum SettingsSection: String, CaseIterable, Identifiable {
@@ -75,6 +76,98 @@ private struct SettingsQuietButton: ButtonStyle {
     }
 }
 
+private final class ShortcutCaptureNSView: NSView {
+    var onShortcut: ((GlobalShortcut) -> Void)?
+    var onCancel: (() -> Void)?
+    private var recording = false
+    private var eventMonitor: Any?
+
+    func setRecording(_ recording: Bool) {
+        guard self.recording != recording else { return }
+        self.recording = recording
+        if recording {
+            eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                self?.capture(event)
+                return nil
+            }
+        } else {
+            stopMonitoring()
+        }
+    }
+
+    private func capture(_ event: NSEvent) {
+        guard recording else { return }
+        if event.keyCode == 53 {
+            recording = false
+            stopMonitoring()
+            onCancel?()
+            return
+        }
+        guard let shortcut = Self.shortcut(from: event), shortcut.isValid else {
+            NSSound.beep()
+            return
+        }
+        recording = false
+        stopMonitoring()
+        onShortcut?(shortcut)
+    }
+
+    private func stopMonitoring() {
+        if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
+        eventMonitor = nil
+    }
+
+    deinit {
+        stopMonitoring()
+    }
+
+    private static func shortcut(from event: NSEvent) -> GlobalShortcut? {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        var modifiers: ShortcutModifiers = []
+        if flags.contains(.command) { modifiers.insert(.command) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.control) { modifiers.insert(.control) }
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        guard let key = keyLabel(for: event) else { return nil }
+        return GlobalShortcut(keyCode: UInt32(event.keyCode), modifiers: modifiers, key: key)
+    }
+
+    private static func keyLabel(for event: NSEvent) -> String? {
+        let special: [UInt16: String] = [
+            36: "↩", 48: "⇥", 49: "Space", 51: "⌫", 71: "Clear", 76: "⌅", 117: "⌦",
+            115: "Home", 116: "Page Up", 119: "End", 121: "Page Down",
+            123: "←", 124: "→", 125: "↓", 126: "↑",
+            122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6",
+            98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12",
+            105: "F13", 107: "F14", 113: "F15", 106: "F16", 64: "F17", 79: "F18",
+            80: "F19", 90: "F20"
+        ]
+        if let label = special[event.keyCode] { return label }
+        guard let characters = event.charactersIgnoringModifiers?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !characters.isEmpty else { return nil }
+        return characters.uppercased()
+    }
+}
+
+private struct ShortcutCaptureView: NSViewRepresentable {
+    let isRecording: Bool
+    let onShortcut: (GlobalShortcut) -> Void
+    let onCancel: () -> Void
+
+    func makeNSView(context: Context) -> ShortcutCaptureNSView {
+        let view = ShortcutCaptureNSView(frame: .zero)
+        view.onShortcut = onShortcut
+        view.onCancel = onCancel
+        return view
+    }
+
+    func updateNSView(_ view: ShortcutCaptureNSView, context: Context) {
+        view.onShortcut = onShortcut
+        view.onCancel = onCancel
+        view.setRecording(isRecording)
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -85,6 +178,8 @@ struct SettingsView: View {
     @State private var editingColorTypeID: UUID?
     @State private var keepDesktopLineVisible: Bool
     @State private var desktopLineVerticalPosition: Double
+    @State private var showClotheslineShortcut: GlobalShortcut
+    @State private var recordingShortcut = false
     @State private var selectedSection: SettingsSection = .desktopClothesline
     @State private var saved = false
     private let originalKeepDesktopLineVisible: Bool
@@ -120,6 +215,7 @@ struct SettingsView: View {
         _taskTypes = State(initialValue: store.taskTypes)
         _keepDesktopLineVisible = State(initialValue: store.pinned)
         _desktopLineVerticalPosition = State(initialValue: store.desktopLineVerticalPosition)
+        _showClotheslineShortcut = State(initialValue: store.showClotheslineShortcut)
         originalKeepDesktopLineVisible = store.pinned
         originalDesktopLineVerticalPosition = store.desktopLineVerticalPosition
     }
@@ -294,6 +390,63 @@ struct SettingsView: View {
                     .toggleStyle(.switch)
                     .controlSize(.regular)
                     .tint(Palette.ink.opacity(0.72))
+            }
+            .padding(14)
+            .background(Palette.raisedSurface.opacity(0.72), in: Rectangle())
+            .overlay(Rectangle().stroke(Palette.border.opacity(0.8), lineWidth: 0.8))
+
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.text("显示晾衣绳快捷键", "Show clothesline shortcut"))
+                        .font(settingsLabel(11, bold: true))
+                    Text(recordingShortcut
+                         ? store.text("请按下新组合；按 Esc 取消。", "Press a new combination; Esc cancels.")
+                         : store.text("快捷键需要包含 ⌘、⌥ 或 ⌃。", "Include Command, Option, or Control."))
+                        .font(settingsCopy(9))
+                        .foregroundStyle(recordingShortcut ? Palette.ink : Palette.muted)
+                }
+                Spacer(minLength: 10)
+                HStack(spacing: 8) {
+                    Button {
+                        recordingShortcut.toggle()
+                    } label: {
+                        Text(recordingShortcut
+                             ? store.text("正在录制…", "Recording…")
+                             : showClotheslineShortcut.displayText)
+                            .font(settingsLabel(10, bold: true))
+                            .frame(minWidth: 92)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(Palette.paper, in: Rectangle())
+                            .overlay(Rectangle().stroke(recordingShortcut ? Palette.ink : Palette.border,
+                                                        lineWidth: recordingShortcut ? 1.4 : 0.8))
+                    }
+                    .buttonStyle(.plain)
+                    .background {
+                        ShortcutCaptureView(
+                            isRecording: recordingShortcut,
+                            onShortcut: { shortcut in
+                                showClotheslineShortcut = shortcut
+                                recordingShortcut = false
+                            },
+                            onCancel: { recordingShortcut = false }
+                        )
+                    }
+
+                    Button {
+                        showClotheslineShortcut = .showClotheslineDefault
+                        recordingShortcut = false
+                    } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 34, height: 34)
+                            .background(Palette.paper, in: Rectangle())
+                            .overlay(Rectangle().stroke(Palette.border, lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Palette.muted)
+                    .help(store.text("恢复默认快捷键 ⌃⌥L", "Restore the default shortcut ⌃⌥L"))
+                }
             }
             .padding(14)
             .background(Palette.raisedSurface.opacity(0.72), in: Rectangle())
@@ -567,6 +720,7 @@ struct SettingsView: View {
     }
 
     private func save() {
+        guard store.saveShowClotheslineShortcut(showClotheslineShortcut) else { return }
         guard store.updateTaskTypes(taskTypes) else { return }
         store.updateWorkday(startMinute: startMinute, endMinute: endMinute,
                             endsOnFollowingDay: endsOnFollowingDay)

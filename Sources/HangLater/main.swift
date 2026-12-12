@@ -366,6 +366,82 @@ MainActor.assumeIsolated {
         exit(succeeded ? 0 : 2)
     }
 
+    if let turntableIndex = arguments.firstIndex(of: "--render-spike-turntable"),
+       arguments.indices.contains(turntableIndex + 1) {
+        app.setActivationPolicy(.prohibited)
+        let outputDirectory = URL(fileURLWithPath: arguments[turntableIndex + 1], isDirectory: true)
+        let previewDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HangLater-Spike-Turntable-\(UUID().uuidString)", isDirectory: true)
+        let store = AppStore(directory: previewDirectory)
+        store.language = .en
+        store.perform { repository in
+            let receipt = try repository.add(title: "CLEAR THE DESKTOP")
+            try repository.complete(receipt.id, at: Date())
+        }
+        let receipts = Array(store.completed.prefix(1))
+        let frameCount = 36
+        let startYaw: CGFloat = 1.15
+        let pitch: CGFloat = -0.12
+        let taskTypeColors: [UUID: UInt32] = [:]
+        var succeeded = true
+
+        func pngData(from image: NSImage) -> Data? {
+            guard let tiff = image.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+            return bitmap.representation(using: .png, properties: [:])
+        }
+
+        do {
+            try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+            for appearance in AppAppearance.allCases {
+                let themeDirectory = outputDirectory.appendingPathComponent(appearance.rawValue, isDirectory: true)
+                try FileManager.default.createDirectory(at: themeDirectory, withIntermediateDirectories: true)
+                for frame in 0..<frameCount {
+                    let yaw = startYaw + CGFloat(frame) * 2 * .pi / CGFloat(frameCount)
+                    let image = ReceiptSpike3DView.previewImage(
+                        receipts: receipts,
+                        highlighted: false,
+                        language: .en,
+                        appearance: appearance,
+                        taskTypeColors: taskTypeColors,
+                        yaw: yaw,
+                        pitch: pitch
+                    )
+                    guard let data = pngData(from: image) else {
+                        succeeded = false
+                        continue
+                    }
+                    let filename = String(format: "frame-%03d.png", frame)
+                    try data.write(to: themeDirectory.appendingPathComponent(filename), options: .atomic)
+                    if frame == 0 {
+                        try data.write(to: outputDirectory.appendingPathComponent("done-spike-\(appearance.rawValue).png"),
+                                       options: .atomic)
+                    }
+                }
+            }
+            let manifest: [String: Any] = [
+                "asset": "Hang Later Done Spike turntable",
+                "frameCount": frameCount,
+                "width": 760,
+                "height": 760,
+                "degreesPerFrame": 360 / frameCount,
+                "startYawRadians": Double(startYaw),
+                "pitchRadians": Double(pitch),
+                "loop": true,
+                "themes": ["light", "dark"],
+                "framePattern": "{theme}/frame-{index:000}.png",
+                "interaction": "frame = positiveModulo(frame + round(deltaX / 6), frameCount)"
+            ]
+            let manifestData = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+            try manifestData.write(to: outputDirectory.appendingPathComponent("manifest.json"), options: .atomic)
+        } catch {
+            print("FAIL: \(error.localizedDescription)")
+            succeeded = false
+        }
+        try? FileManager.default.removeItem(at: previewDirectory)
+        exit(succeeded ? 0 : 2)
+    }
+
     if let spikeIndex = arguments.firstIndex(of: "--render-spike-preview"), arguments.indices.contains(spikeIndex + 1) {
         app.setActivationPolicy(.prohibited)
         let (store, directory) = makePreviewStore()

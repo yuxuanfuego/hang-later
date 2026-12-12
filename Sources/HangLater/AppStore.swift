@@ -47,6 +47,7 @@ final class AppStore: ObservableObject {
     @Published var screenCapturePermissionNeeded = false
     @Published private(set) var pinned: Bool
     @Published private(set) var desktopLineVerticalPosition: Double
+    @Published private(set) var showClotheslineShortcut: GlobalShortcut
     @Published var showingSettings = false
     @Published var dragTargeted = false
     @Published var draggingTaskID: UUID?
@@ -63,6 +64,7 @@ final class AppStore: ObservableObject {
     var showMainWindow: (() -> Void)?
     var onExternalDropAccepted: (() -> Void)?
     var desktopLinePreferencesChanged: ((Bool, Double) -> Void)?
+    var showClotheslineShortcutChanged: ((GlobalShortcut) -> Bool)?
     let directory: URL
     private var repository: TaskRepository?
     private var taskTypeRepository: TaskTypeRepository?
@@ -80,6 +82,7 @@ final class AppStore: ObservableObject {
         desktopLineVerticalPosition = DesktopLineLayout.clampedPosition(
             UserDefaults.standard.object(forKey: "desktopLineVerticalPosition") as? Double ?? 0
         )
+        showClotheslineShortcut = GlobalShortcutStorage.load()
         let savedWorkdayStart = UserDefaults.standard.object(forKey: "workdayStartMinute") as? Int ?? 0
         let savedWorkdayEnd = UserDefaults.standard.object(forKey: "workdayEndMinute") as? Int ?? 0
         workdayStartMinute = savedWorkdayStart
@@ -178,6 +181,26 @@ final class AppStore: ObservableObject {
         UserDefaults.standard.set(pinned, forKey: "linePinned")
         UserDefaults.standard.set(desktopLineVerticalPosition, forKey: "desktopLineVerticalPosition")
         notify(text("桌面晾衣绳设置已更新。", "Desktop clothesline settings updated."))
+    }
+
+    @discardableResult
+    func saveShowClotheslineShortcut(_ shortcut: GlobalShortcut) -> Bool {
+        guard shortcut.isValid else {
+            error = text("快捷键需要包含 ⌘、⌥ 或 ⌃。",
+                         "The shortcut must include Command, Option, or Control.")
+            return false
+        }
+        let previous = showClotheslineShortcut
+        showClotheslineShortcut = shortcut
+        guard showClotheslineShortcutChanged?(shortcut) ?? true else {
+            showClotheslineShortcut = previous
+            error = text("这个快捷键已被其他应用占用，请换一个组合。",
+                         "That shortcut is already used by another app. Choose a different combination.")
+            return false
+        }
+        GlobalShortcutStorage.save(shortcut)
+        notify(text("显示晾衣绳的快捷键已更新。", "The clothesline shortcut has been updated."))
+        return true
     }
 
     @discardableResult

@@ -97,7 +97,10 @@ public partial class App : System.Windows.Application
     }
     public void ShowDesktopLineOn(FormsScreen screen)
     {
-        DesktopLine.PlaceOn(screen, Settings.ClotheslineVerticalPosition); DesktopLine.Show(); DesktopLine.Activate(); DesktopLine.RefreshTasks();
+        DesktopLine.PlaceOn(screen, Settings.ClotheslineVerticalPosition);
+        if (!DesktopLine.IsVisible) DesktopLine.Show();
+        DesktopLine.ApplyNativeBounds();
+        DesktopLine.RefreshTasks();
     }
     public void ShowMainWindow()
     {
@@ -130,8 +133,12 @@ public partial class App : System.Windows.Application
         SetBrush("InkBrush", light ? "#171715" : "#F1F0EA");
         SetBrush("MutedBrush", light ? "#65645F" : "#A9A8A2");
         SetBrush("PaperBrush", light ? "#F3F2EC" : "#1F1F1F");
+        SetBrush("SidebarBrush", light ? "#ECEDE9" : "#171717");
         SetBrush("PanelBrush", light ? "#ECEAE2" : "#262626");
         SetBrush("RaisedBrush", light ? "#E2E0D7" : "#2D2D2D");
+        SetBrush("StageBrush", light ? "#F3F2EC" : "#1B1B1B");
+        SetBrush("RopeBrush", light ? "#8D8D88" : "#A7A7A2");
+        SetBrush("DropTargetBrush", light ? "#E5DFCF" : "#322E27");
         SetBrush("BorderBrush", light ? "#C7C4B9" : "#44433F");
     }
     private void SetBrush(string key, string value)

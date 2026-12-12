@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     private var ideaPopover: NSPopover?
     private var reminderPopover: NSPopover?
     private var hotKey: HotKey?
+    private var activeHotKeyShortcut: GlobalShortcut?
     private let desktop = DesktopState()
     private var mouseTimer: Timer?
     private var revealUntil = Date.distantPast
@@ -84,18 +85,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             self.window.title = "Hang Later"
             self.setupMenu(); self.setupApplicationMenu()
         }.store(in: &cancellables)
-        hotKey = HotKey { [weak self] in
-            if self?.desktop.revealed == true {
-                self?.desktop.setRevealed(false); self?.revealUntil = .distantPast; self?.cancelledHover = true
-                if self?.store.pinned == true {
-                    self?.store.saveDesktopLinePreferences(
-                        keepVisible: false,
-                        verticalPosition: self?.store.desktopLineVerticalPosition ?? 0
-                    )
-                }
-            } else { self?.revealLine() }
+        store.showClotheslineShortcutChanged = { [weak self] shortcut in
+            self?.installHotKey(shortcut) ?? false
         }
-        if hotKey == nil { store.notify(store.text("⌃⌥L 已被占用，可用菜单栏图标呼出晾衣绳。", "⌃⌥L is already in use; use the menu bar icon to show the clothesline.")) }
+        if !installHotKey(store.showClotheslineShortcut) {
+            store.notify(store.text("显示晾衣绳的快捷键已被占用，请在设置中更换。",
+                                    "The clothesline shortcut is already in use. Choose another one in Settings."))
+        }
         mouseTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.trackMouse() }
         }
@@ -164,6 +160,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         desktop.setRevealed(true); panel.orderFrontRegardless()
     }
 
+    private func toggleLineFromHotKey() {
+        if desktop.revealed {
+            desktop.setRevealed(false); revealUntil = .distantPast; cancelledHover = true
+            if store.pinned {
+                store.saveDesktopLinePreferences(
+                    keepVisible: false,
+                    verticalPosition: store.desktopLineVerticalPosition
+                )
+            }
+        } else {
+            revealLine()
+        }
+    }
+
+    private func installHotKey(_ shortcut: GlobalShortcut) -> Bool {
+        if activeHotKeyShortcut == shortcut, hotKey != nil { return true }
+        let previousShortcut = activeHotKeyShortcut
+        hotKey = nil
+        if let replacement = HotKey(shortcut: shortcut, callback: { [weak self] in
+            self?.toggleLineFromHotKey()
+        }) {
+            hotKey = replacement
+            activeHotKeyShortcut = shortcut
+            if statusItem != nil { setupMenu() }
+            return true
+        }
+        activeHotKeyShortcut = nil
+        if let previousShortcut,
+           let restored = HotKey(shortcut: previousShortcut, callback: { [weak self] in
+               self?.toggleLineFromHotKey()
+           }) {
+            hotKey = restored
+            activeHotKeyShortcut = previousShortcut
+        }
+        return false
+    }
+
     private func applyDesktopLinePreferences(keepVisible: Bool, verticalPosition: Double) {
         let pointer = NSEvent.mouseLocation
         let screen = panel.screen
@@ -184,6 +217,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let now = Date(); let point = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return }
         let onStatusPin = isPointerOnStatusPin(point)
+        let inNotchHotZone = isPointerInNotchHotZone(point, on: screen)
+        let onRevealTrigger = onStatusPin || inNotchHotZone
         let inPanel = panel.frame.contains(point)
         let dragging = NSEvent.pressedMouseButtons & 1 == 1
         if dragging && !wasPointerDragging,
@@ -195,16 +230,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             activeExternalDrag = ExternalApplicationDrag(bundleIdentifier: identifier,
                                                           startedAt: now, startPoint: point)
         }
-        if onStatusPin && !cancelledHover {
+        if onRevealTrigger && !cancelledHover {
             if hoverSince == nil { hoverSince = now }
-            if dragging || now.timeIntervalSince(hoverSince!) > 0.45 {
+            if NotchHotZone.shouldReveal(hoverDuration: now.timeIntervalSince(hoverSince!),
+                                         isDragging: dragging) {
                 panel.place(on: screen, verticalPosition: store.desktopLineVerticalPosition)
                 desktop.setRevealed(true)
             }
-        } else if !onStatusPin { hoverSince = nil; cancelledHover = false }
+        } else if !onRevealTrigger { hoverSince = nil; cancelledHover = false }
 
         if store.pinned { desktop.setRevealed(true) }
-        if !store.pinned && now > revealUntil && !onStatusPin && !inPanel && !store.dragTargeted {
+        if !store.pinned && now > revealUntil && !onRevealTrigger && !inPanel && !store.dragTargeted {
             if awaySince == nil { awaySince = now }
             if now.timeIntervalSince(awaySince!) > 0.65 { desktop.setRevealed(false) }
         } else { awaySince = nil }
@@ -251,6 +287,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let buttonInWindow = button.convert(button.bounds, to: nil)
         let buttonOnScreen = statusWindow.convertToScreen(buttonInWindow)
         return buttonOnScreen.insetBy(dx: -3, dy: -2).contains(point)
+    }
+
+    private func isPointerInNotchHotZone(_ point: CGPoint, on screen: NSScreen) -> Bool {
+        guard let rect = NotchHotZone.activationRect(
+            screenFrame: screen.frame,
+            safeAreaTop: screen.safeAreaInsets.top,
+            auxiliaryTopLeftArea: screen.auxiliaryTopLeftArea,
+            auxiliaryTopRightArea: screen.auxiliaryTopRightArea
+        ) else { return false }
+        return rect.contains(point)
     }
 
     private static func isInWindowTitleBar(_ point: CGPoint, processIdentifier: pid_t) -> Bool {
@@ -303,8 +349,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         if statusItem == nil { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength) }
         statusItem.button?.image = NSImage(systemSymbolName: "pin", accessibilityDescription: "Hang Later")
         let menu = NSMenu()
+        let shortcut = store.showClotheslineShortcut.displayText
         for (title, action) in [(store.text("打开 Hang Later", "Open Hang Later"), #selector(openMain)),
-                                (store.text("显示晾衣绳  ⌃⌥L", "Show Clothesline  ⌃⌥L"), #selector(openLine)),
+                                (store.text("显示晾衣绳  \(shortcut)", "Show Clothesline  \(shortcut)"), #selector(openLine)),
                                 (store.text("晾一个想法…", "Hang an Idea…"), #selector(captureIdea)),
                                 (store.text("挂一个提醒…", "Hang a Reminder…"), #selector(captureReminder))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
